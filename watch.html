@@ -246,15 +246,37 @@
 
     loadComments();          // 页面打开时先加载评论
 
-    // 点赞按钮:点一下点亮、再点取消(本地小交互)
-    let liked = false, likes = Math.floor(0);
-    function toggleLike() {
-      liked = !liked;
-      likes += liked ? 1 : -1;
-      const btn = document.getElementById("likeBtn");
-      btn.classList.toggle("liked", liked);
-      document.getElementById("likeCount").textContent = likes;
+
+    // ===== 点赞:从后端读取 + 切换(持久化)=====
+    // 把后端给的 {count, liked} 显示到按钮上
+    function renderLike(info) {
+      document.getElementById("likeBtn").classList.toggle("liked", info.liked);
+      document.getElementById("likeCount").textContent = info.count;
     }
+
+    // 进页面先查:这个视频多少赞、我点过没(带令牌后端才知道是不是"我")
+    function loadLike() {
+      const token = localStorage.getItem("token");
+      fetch("/api/likes?video=" + encodeURIComponent(title), {
+        headers: token ? { "Authorization": token } : {},
+      })
+        .then(r => r.json())
+        .then(renderLike);
+    }
+
+    async function toggleLike() {
+      const token = localStorage.getItem("token");
+      if (!token) { alert("请先回首页登录,再来点赞~"); return; }
+      const res = await fetch("/api/likes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": token },
+        body: JSON.stringify({ video: title }),
+      });
+      if (res.status === 401) { alert("登录已过期,请回首页重新登录"); return; }
+      renderLike(await res.json());   // 用后端返回的最新数据更新按钮
+    }
+
+    loadLike();              // 页面打开时加载点赞状态
   </script>
 
 </body>

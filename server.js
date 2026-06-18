@@ -44,6 +44,11 @@ const mimeTypes = {
   ".mp4": "video/mp4",          // 视频
   ".webm": "video/webm",
   ".mov": "video/quicktime",    // Mac 录屏常见格式
+  ".jpg": "image/jpeg",         // 封面图片
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
 };
 
 // ===== 创建服务器:每当有人来访问,下面这个函数就被调用一次 =====
@@ -76,7 +81,7 @@ const server = http.createServer((req, res) => {
       if (!db.verifyUser(username, password)) return sendJson(res, 401, { error: "用户名或密码错误" });
       const token = crypto.randomBytes(16).toString("hex");  // 随机生成一张令牌
       sessions[token] = username;                            // 记在小本子上:这张令牌属于谁
-      sendJson(res, 200, { token, username });
+      sendJson(res, 200, { token, username, isAdmin: db.isAdmin(username) });
     });
     return;
   }
@@ -86,7 +91,33 @@ const server = http.createServer((req, res) => {
     const username = sessions[req.headers.authorization]; // 前端把令牌放在 Authorization 头里
     if (!username) return sendJson(res, 401, { error: "请先登录再发布" });
     readBody(req, (v) => {
-      db.addVideo(v.title, username, v.views || "0", v.src); // UP主 = 登录用户,不再用表单填的
+      db.addVideo(v.title, username, v.views || "0", v.src, v.cover); // UP主=登录用户;带上封面
+      sendJson(res, 200, { ok: true });
+    });
+    return;
+  }
+
+  // —— 改标题:POST /api/videos/update —— 需要登录,且只能改自己的视频 ——
+  if (req.url === "/api/videos/update" && req.method === "POST") {
+    const username = sessions[req.headers.authorization];
+    if (!username) return sendJson(res, 401, { error: "请先登录" });
+    readBody(req, (v) => {
+      if (!v.title) return sendJson(res, 400, { error: "标题不能为空" });
+      // 站长能改任何视频;普通用户只能改自己的
+      const changed = db.updateVideo(v.id, v.title, v.cover, username, db.isAdmin(username));
+      if (changed === 0) return sendJson(res, 403, { error: "只能修改你自己发布的视频" });
+      sendJson(res, 200, { ok: true });
+    });
+    return;
+  }
+
+  // —— 删除视频:POST /api/videos/delete —— 需登录,自己的或站长才能删 ——
+  if (req.url === "/api/videos/delete" && req.method === "POST") {
+    const username = sessions[req.headers.authorization];
+    if (!username) return sendJson(res, 401, { error: "请先登录" });
+    readBody(req, (v) => {
+      const ok = db.deleteVideo(v.id, username, db.isAdmin(username));
+      if (ok === 0) return sendJson(res, 403, { error: "只能删除你自己发布的视频" });
       sendJson(res, 200, { ok: true });
     });
     return;
@@ -97,6 +128,26 @@ const server = http.createServer((req, res) => {
     const u = new URL(req.url, "http://localhost");
     const video = u.searchParams.get("video") || "";
     sendJson(res, 200, db.getComments(video));
+    return;
+  }
+
+  // —— 查点赞:GET /api/likes?video=标题 —— 带上令牌就能知道"我"点没点 ——
+  if (req.url.startsWith("/api/likes") && req.method === "GET") {
+    const u = new URL(req.url, "http://localhost");
+    const video = u.searchParams.get("video") || "";
+    const username = sessions[req.headers.authorization]; // 没登录就是 undefined
+    sendJson(res, 200, db.getLikeInfo(video, username));
+    return;
+  }
+
+  // —— 点赞/取消:POST /api/likes —— 需要登录 ——
+  if (req.url === "/api/likes" && req.method === "POST") {
+    const username = sessions[req.headers.authorization];
+    if (!username) return sendJson(res, 401, { error: "请先登录再点赞" });
+    readBody(req, (b) => {
+      if (!b.video) return sendJson(res, 400, { error: "缺少视频" });
+      sendJson(res, 200, db.toggleLike(b.video, username));
+    });
     return;
   }
 

@@ -81,6 +81,7 @@
     }
     .btn.pink { background: #fb7299; }
     .btn.ghost { background: #f1f2f3; color: #61666d; }
+    .btn.danger { background: #f56c6c; }
 
     /* ===== 主体 ===== */
     .container {
@@ -129,6 +130,20 @@
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
     }
     .cover-wrap { position: relative; }
+    /* 编辑按钮:浮在封面右上角,只在自己的视频上出现 */
+    .edit-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      border: none;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.55);
+      color: white;
+      cursor: pointer;
+    }
+    .edit-btn:hover { background: #fb7299; }
     .card .cover {
       width: 100%;
       aspect-ratio: 16 / 10;       /* 固定封面比例 */
@@ -165,6 +180,36 @@
     .stats { font-size: 12px; color: #9499a0; margin-top: 6px; }
 
     .empty { color: #9499a0; padding: 40px; text-align: center; }
+
+    /* ===== 编辑弹窗 ===== */
+    .modal-overlay {
+      display: none;                 /* 默认隐藏 */
+      position: fixed;
+      inset: 0;                      /* 铺满整个屏幕 */
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal {
+      background: white;
+      width: 90%;
+      max-width: 420px;
+      border-radius: 12px;
+      padding: 24px;
+    }
+    .modal h3 { margin: 0 0 18px; }
+    .modal label { display: block; font-size: 13px; color: #61666d; margin-bottom: 6px; }
+    .modal input[type=text] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #e3e5e7;
+      border-radius: 6px;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .modal .cover-input { margin-bottom: 20px; font-size: 14px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
   </style>
 </head>
 
@@ -192,12 +237,30 @@
       <input type="text" id="inputTitle" placeholder="视频标题">
       <input type="text" id="inputViews" placeholder="播放量(如 5万,可不填)">
       <div class="file-row">选择视频文件:<input type="file" id="inputFile" accept="video/*"></div>
+      <div class="file-row">封面图(可选):<input type="file" id="inputCover" accept="image/*"></div>
       <button class="btn pink" onclick="postVideo()">发布</button>
     </div>
 
     <!-- 视频网格(由 JS 填充) -->
     <div class="grid" id="videoGrid"></div>
 
+  </div>
+
+  <!-- 编辑弹窗(默认隐藏,点✏️ 才出现)-->
+  <div class="modal-overlay" id="editModal">
+    <div class="modal">
+      <h3>✏️ 编辑视频</h3>
+      <label>标题</label>
+      <input type="text" id="editTitleInput">
+      <label>更换封面(不选则保持原封面)</label>
+      <div class="cover-input"><input type="file" id="editCoverInput" accept="image/*"></div>
+      <div class="modal-actions">
+        <button class="btn danger" onclick="deleteCurrentVideo()">🗑️ 删除</button>
+        <span style="flex:1"></span>
+        <button class="btn ghost" onclick="closeEditModal()">取消</button>
+        <button class="btn pink" onclick="saveEdit()">保存</button>
+      </div>
+    </div>
   </div>
 
 
@@ -214,10 +277,21 @@
 
     // ===== 模板:一张视频卡片 =====
     function makeCard(v) {
+      const me = localStorage.getItem("username");   // 当前登录的人
+      const admin = localStorage.getItem("isAdmin") === "1";  // 是不是站长
+      // 自己的视频 或 站长 → 显示编辑按钮
+      const editBtn = (v.up === me || admin)
+        ? `<button class="edit-btn" onclick="event.stopPropagation(); openEditModal(${v.id})">✏️ 编辑</button>`
+        : "";
+      // 有自定义封面就用它,否则用随机图兜底
+      const cover = v.cover
+        ? v.cover
+        : `https://picsum.photos/seed/${encodeURIComponent(v.title)}/320/200`;
       return `
         <div class="card" onclick="playVideo('${encodeURIComponent(v.title)}', '${encodeURIComponent(v.src)}', '${encodeURIComponent(v.up)}', '${encodeURIComponent(v.views)}')">
           <div class="cover-wrap">
-            <img class="cover" src="https://picsum.photos/seed/${encodeURIComponent(v.title)}/320/200" alt="封面">
+            <img class="cover" src="${cover}" alt="封面">
+            ${editBtn}
           </div>
           <div class="info">
             <div class="title">${v.title}</div>
@@ -270,6 +344,71 @@
       location.href = "watch.html?title=" + title + "&src=" + src + "&up=" + up + "&views=" + views;
     }
 
+    // ===== 上传文件小帮手:把一个文件传给后端,返回它存好的地址 =====
+    async function uploadFile(file) {
+      const res = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {
+        method: "POST", body: file,
+      });
+      return (await res.json()).url;
+    }
+
+    // ===== 编辑视频(CRUD 里的 U:Update)=====
+    // 点✏️ → 打开编辑面板,预填当前标题;可改标题、可换封面。
+    let editingId = null;       // 正在编辑哪条视频
+    let editingCover = null;    // 这条视频当前的封面(不换封面时沿用它)
+
+    function openEditModal(id) {
+      const v = allVideos.find(x => x.id === id);
+      if (!v) return;
+      editingId = id;
+      editingCover = v.cover || "";
+      document.getElementById("editTitleInput").value = v.title;
+      document.getElementById("editCoverInput").value = "";   // 清空上次选的文件
+      document.getElementById("editModal").style.display = "flex";
+    }
+
+    function closeEditModal() {
+      document.getElementById("editModal").style.display = "none";
+    }
+
+    async function saveEdit() {
+      const title = document.getElementById("editTitleInput").value.trim();
+      if (!title) { alert("标题不能为空"); return; }
+
+      // 如果选了新封面,先上传,拿到新地址;没选就沿用原封面
+      let cover = editingCover;
+      const coverFile = document.getElementById("editCoverInput").files[0];
+      if (coverFile) cover = await uploadFile(coverFile);
+
+      const res = await fetch("/api/videos/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": localStorage.getItem("token") },
+        body: JSON.stringify({ id: editingId, title, cover }),
+      });
+      const d = await res.json();
+      if (d.error) { alert(d.error); return; }
+
+      closeEditModal();
+      loadVideos();   // 改成功,刷新列表
+    }
+
+    // 删除当前正在编辑的视频(CRUD 里的 D:Delete)
+    async function deleteCurrentVideo() {
+      // confirm 弹出"确定/取消",点确定才往下走 —— 危险操作必须二次确认
+      if (!confirm("确定删除这个视频吗?此操作不可恢复(它的评论也会一起删掉)。")) return;
+
+      const res = await fetch("/api/videos/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": localStorage.getItem("token") },
+        body: JSON.stringify({ id: editingId }),
+      });
+      const d = await res.json();
+      if (d.error) { alert(d.error); return; }
+
+      closeEditModal();
+      loadVideos();   // 删成功,刷新列表
+    }
+
     // ===== 投稿面板展开/收起 =====
     function togglePublish() {
       if (!localStorage.getItem("token")) { alert("请先登录再投稿"); return; }
@@ -284,26 +423,26 @@
       const title = document.getElementById("inputTitle").value;
       const views = document.getElementById("inputViews").value || "0";
       const file = document.getElementById("inputFile").files[0];
+      const coverFile = document.getElementById("inputCover").files[0];
       if (!title) { alert("标题要填哦"); return; }
 
+      // 选了视频就上传视频;选了封面就上传封面(都用同一个帮手)
       let src = "";
-      if (file) {
-        const upRes = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {
-          method: "POST", body: file,
-        });
-        src = (await upRes.json()).url;
-      }
+      if (file) src = await uploadFile(file);
+      let cover = "";
+      if (coverFile) cover = await uploadFile(coverFile);
 
       const res = await fetch("/api/videos", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": token },
-        body: JSON.stringify({ title, views, src }),
+        body: JSON.stringify({ title, views, src, cover }),
       });
       if (res.status === 401) { alert("登录已过期,请重新登录"); logout(); return; }
 
       document.getElementById("inputTitle").value = "";
       document.getElementById("inputViews").value = "";
       document.getElementById("inputFile").value = "";
+      document.getElementById("inputCover").value = "";
       document.getElementById("publishPanel").classList.remove("show");
       loadVideos();
     }
@@ -313,7 +452,9 @@
       const bar = document.getElementById("authBar");
       const user = localStorage.getItem("username");
       if (user) {
-        bar.innerHTML = `${avatarFor(user)} <b style="font-size:13px">${user}</b>
+        const adminTag = localStorage.getItem("isAdmin") === "1"
+          ? ` <span style="font-size:11px;background:#fb7299;color:white;padding:2px 6px;border-radius:4px">站长</span>` : "";
+        bar.innerHTML = `${avatarFor(user)} <b style="font-size:13px">${user}</b>${adminTag}
           <button class="btn ghost" onclick="logout()">退出</button>`;
       } else {
         bar.innerHTML = `
@@ -347,14 +488,18 @@
       if (data.error) { alert(data.error); return; }
       localStorage.setItem("token", data.token);
       localStorage.setItem("username", data.username);
+      localStorage.setItem("isAdmin", data.isAdmin ? "1" : "");  // 记住是不是站长
       renderAuth();
+      loadVideos();   // 重新渲染,站长立刻能看到所有视频的编辑按钮
     }
 
     function logout() {
       localStorage.removeItem("token");
       localStorage.removeItem("username");
+      localStorage.removeItem("isAdmin");
       document.getElementById("publishPanel").classList.remove("show");
       renderAuth();
+      loadVideos();   // 重新渲染,去掉编辑按钮
     }
 
     renderAuth();
