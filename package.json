@@ -1,0 +1,12 @@
+{
+  "name": "mini-bilibili",
+  "version": "1.0.0",
+  "description": "一个学习用的迷你视频网站(A站)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --experimental-sqlite server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

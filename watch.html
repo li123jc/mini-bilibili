@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <title>播放页 · A站</title>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f1f2f3;
+      color: #18191c;
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    /* 导航栏(和首页统一) */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      height: 56px;
+      background: white;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 16px;
+    }
+    .navbar a {
+      color: #61666d;
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .logo {
+      font-size: 20px;
+      font-weight: bold;
+      color: #fb7299;
+    }
+
+    .player-area {
+      max-width: 960px;
+      margin: 24px auto;
+      padding: 0 20px;
+    }
+
+    video {
+      width: 100%;
+      border-radius: 12px;
+      background: black;
+      display: block;
+      aspect-ratio: 16 / 9;
+    }
+
+    .video-title {
+      font-size: 20px;
+      font-weight: bold;
+      margin: 18px 0 10px;
+    }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: #9499a0;
+      font-size: 14px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #e3e5e7;
+    }
+    .up-info { display: flex; align-items: center; gap: 8px; }
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      color: white;
+      font-size: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .up-name { color: #18191c; font-weight: 500; }
+
+    .actions { margin: 16px 0; }
+    .like-btn {
+      padding: 9px 22px;
+      border: none;
+      border-radius: 20px;
+      background: #f1f2f3;
+      color: #61666d;
+      font-size: 15px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .like-btn.liked { background: #fb7299; color: white; }
+
+    /* ===== 评论区 ===== */
+    .comments { margin-top: 24px; }
+    .comments h3 { font-size: 17px; margin-bottom: 16px; }
+
+    /* 发评论框 */
+    .comment-box { display: flex; gap: 10px; margin-bottom: 24px; }
+    .comment-box input {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #e3e5e7;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+    }
+    .comment-box input:focus { border-color: #00aeec; }
+    .comment-box button {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 8px;
+      background: #00aeec;
+      color: white;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    /* 一条评论 */
+    .comment {
+      display: flex;
+      gap: 12px;
+      padding: 14px 0;
+      border-bottom: 1px solid #f1f2f3;
+    }
+    .comment .c-body { flex: 1; }
+    .comment .c-name { font-size: 13px; color: #61666d; font-weight: 500; }
+    .comment .c-text { font-size: 15px; margin: 4px 0; }
+    .comment .c-time { font-size: 12px; color: #9499a0; }
+    .no-comment { color: #9499a0; padding: 20px 0; }
+  </style>
+</head>
+
+<body>
+
+  <!-- 导航栏 -->
+  <div class="navbar">
+    <a href="index.html"><span class="logo">📺 A站</span></a>
+    <a href="index.html">← 返回首页</a>
+  </div>
+
+  <div class="player-area">
+    <video id="player" controls></video>
+
+    <div class="video-title" id="videoTitle">加载中…</div>
+
+    <div class="meta-row">
+      <div class="up-info">
+        <span class="avatar" id="upAvatar">?</span>
+        <span class="up-name" id="upName">UP主</span>
+      </div>
+      <span id="videoMeta"></span>
+    </div>
+
+    <div class="actions">
+      <button class="like-btn" id="likeBtn" onclick="toggleLike()">👍 点赞 <span id="likeCount">0</span></button>
+    </div>
+
+    <!-- ===== 评论区 ===== -->
+    <div class="comments">
+      <h3>💬 评论 <span id="commentCount"></span></h3>
+
+      <div class="comment-box">
+        <input id="commentInput" placeholder="发一条友善的评论吧~" onkeydown="if(event.key==='Enter')postComment()">
+        <button onclick="postComment()">发布</button>
+      </div>
+
+      <!-- 评论列表由 JS 填充 -->
+      <div id="commentList"></div>
+    </div>
+  </div>
+
+
+  <script>
+    // 读出网址里的参数(首页跳转时带过来的)
+    const params = new URLSearchParams(location.search);
+    const title = params.get("title") || "未知视频";
+    const src = params.get("src");
+    const up = params.get("up") || "匿名";
+    const views = params.get("views") || "0";
+
+    // 填标题、播放器
+    document.getElementById("videoTitle").textContent = title;
+    document.getElementById("videoMeta").textContent = views + " 播放 · 正在播放";
+    document.getElementById("player").src = src || "https://www.w3schools.com/html/mov_bbb.mp4";
+
+    // 头像配色(和首页一致):根据名字算一个固定颜色
+    const AVATAR_COLORS = ["#fb7299", "#00aeec", "#ff9a3e", "#7cc02f", "#a36bf0", "#f25d8e"];
+    function colorFor(name) {
+      let s = 0;
+      for (const c of (name || "?")) s += c.charCodeAt(0);
+      return AVATAR_COLORS[s % AVATAR_COLORS.length];
+    }
+
+    // 填 UP主头像 + 名字
+    const avatarEl = document.getElementById("upAvatar");
+    avatarEl.textContent = up[0];
+    avatarEl.style.background = colorFor(up);
+    document.getElementById("upName").textContent = up;
+
+
+    // ===== 评论:加载 + 发布 =====
+    // 用视频标题作为这条视频的"身份",向后端要/存它的评论。
+    function loadComments() {
+      fetch("/api/comments?video=" + encodeURIComponent(title))
+        .then(r => r.json())
+        .then(list => {
+          document.getElementById("commentCount").textContent = list.length;
+          const box = document.getElementById("commentList");
+          if (list.length === 0) {
+            box.innerHTML = `<div class="no-comment">还没有评论,来抢沙发~</div>`;
+            return;
+          }
+          box.innerHTML = list.map(c => `
+            <div class="comment">
+              <span class="avatar" style="background:${colorFor(c.username)}">${c.username[0]}</span>
+              <div class="c-body">
+                <div class="c-name">${c.username}</div>
+                <div class="c-text">${c.text}</div>
+                <div class="c-time">${c.created}</div>
+              </div>
+            </div>
+          `).join("");
+        });
+    }
+
+    async function postComment() {
+      const token = localStorage.getItem("token");
+      if (!token) { alert("请先回首页登录,再来评论~"); return; }
+
+      const input = document.getElementById("commentInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": token },
+        body: JSON.stringify({ video: title, text }),
+      });
+      if (res.status === 401) { alert("登录已过期,请回首页重新登录"); return; }
+
+      input.value = "";
+      loadComments();        // 发完重新加载,新评论就出现了
+    }
+
+    loadComments();          // 页面打开时先加载评论
+
+    // 点赞按钮:点一下点亮、再点取消(本地小交互)
+    let liked = false, likes = Math.floor(0);
+    function toggleLike() {
+      liked = !liked;
+      likes += liked ? 1 : -1;
+      const btn = document.getElementById("likeBtn");
+      btn.classList.toggle("liked", liked);
+      document.getElementById("likeCount").textContent = likes;
+    }
+  </script>
+
+</body>
+
+</html>

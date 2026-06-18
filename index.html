@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <title>A站</title>
+
+  <style>
+    /* ===== 全局 ===== */
+    * { box-sizing: border-box; }              /* 让宽度计算更直观 */
+    body {
+      margin: 0;
+      background: #f1f2f3;
+      color: #18191c;
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    /* ===== 顶部导航栏 ===== */
+    .navbar {
+      position: sticky;            /* 滚动时吸在顶部 */
+      top: 0;
+      z-index: 10;
+      height: 56px;
+      background: white;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 20px;
+    }
+    .logo {
+      font-size: 20px;
+      font-weight: bold;
+      color: #fb7299;             /* B站粉 */
+      white-space: nowrap;
+    }
+    .search {
+      flex: 1;                    /* 占满中间剩余空间 */
+      max-width: 480px;
+      display: flex;
+      background: #f1f2f3;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .search input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 9px 14px;
+      font-size: 14px;
+      outline: none;
+    }
+    .search .icon {
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      color: #9499a0;
+    }
+    .nav-right {
+      margin-left: auto;          /* 推到最右边 */
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .nav-right input {
+      padding: 7px 10px;
+      border: 1px solid #e3e5e7;
+      border-radius: 6px;
+      font-size: 13px;
+      width: 100px;
+    }
+    .btn {
+      padding: 7px 16px;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      background: #00aeec;        /* B站蓝 */
+      color: white;
+      white-space: nowrap;
+    }
+    .btn.pink { background: #fb7299; }
+    .btn.ghost { background: #f1f2f3; color: #61666d; }
+
+    /* ===== 主体 ===== */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    /* 投稿面板(默认隐藏,点"投稿"展开) */
+    .publish {
+      background: white;
+      padding: 18px;
+      border-radius: 10px;
+      margin-bottom: 24px;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06);
+      display: none;              /* 默认收起 */
+    }
+    .publish.show { display: block; }
+    .publish h3 { margin: 0 0 14px; font-size: 16px; }
+    .publish input[type=text] {
+      display: block;
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #e3e5e7;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .publish .file-row { margin-bottom: 14px; font-size: 14px; }
+
+    /* ===== 视频网格 ===== */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: white;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.18s, box-shadow 0.18s;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+    }
+    .cover-wrap { position: relative; }
+    .card .cover {
+      width: 100%;
+      aspect-ratio: 16 / 10;       /* 固定封面比例 */
+      object-fit: cover;
+      display: block;
+      background: #e3e5e7;
+    }
+    .card .info { padding: 10px 12px 14px; }
+    .card .title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.4;
+      margin-bottom: 8px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      height: 39px;
+    }
+    .up-row { display: flex; align-items: center; gap: 6px; }
+    .avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      color: white;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .up-name { font-size: 13px; color: #9499a0; }
+    .stats { font-size: 12px; color: #9499a0; margin-top: 6px; }
+
+    .empty { color: #9499a0; padding: 40px; text-align: center; }
+  </style>
+</head>
+
+<body>
+
+  <!-- ===== 导航栏 ===== -->
+  <div class="navbar">
+    <div class="logo">📺 A站</div>
+    <div class="search">
+      <input id="searchInput" placeholder="搜索视频或UP主" oninput="doSearch()">
+      <span class="icon">🔍</span>
+    </div>
+    <div class="nav-right">
+      <button class="btn pink" onclick="togglePublish()">＋ 投稿</button>
+      <!-- 登录区域由 JS 填充 -->
+      <span id="authBar"></span>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- 投稿面板 -->
+    <div class="publish" id="publishPanel">
+      <h3>📤 投稿视频</h3>
+      <input type="text" id="inputTitle" placeholder="视频标题">
+      <input type="text" id="inputViews" placeholder="播放量(如 5万,可不填)">
+      <div class="file-row">选择视频文件:<input type="file" id="inputFile" accept="video/*"></div>
+      <button class="btn pink" onclick="postVideo()">发布</button>
+    </div>
+
+    <!-- 视频网格(由 JS 填充) -->
+    <div class="grid" id="videoGrid"></div>
+
+  </div>
+
+
+  <script>
+    // ===== 头像:根据UP主名字生成一个带首字的彩色圆 =====
+    const AVATAR_COLORS = ["#fb7299", "#00aeec", "#ff9a3e", "#7cc02f", "#a36bf0", "#f25d8e"];
+    function avatarFor(name) {
+      const ch = (name || "?")[0];                  // 取名字第一个字
+      let sum = 0;
+      for (const c of (name || "?")) sum += c.charCodeAt(0);
+      const color = AVATAR_COLORS[sum % AVATAR_COLORS.length]; // 同名固定同色
+      return `<span class="avatar" style="background:${color}">${ch}</span>`;
+    }
+
+    // ===== 模板:一张视频卡片 =====
+    function makeCard(v) {
+      return `
+        <div class="card" onclick="playVideo('${encodeURIComponent(v.title)}', '${encodeURIComponent(v.src)}', '${encodeURIComponent(v.up)}', '${encodeURIComponent(v.views)}')">
+          <div class="cover-wrap">
+            <img class="cover" src="https://picsum.photos/seed/${encodeURIComponent(v.title)}/320/200" alt="封面">
+          </div>
+          <div class="info">
+            <div class="title">${v.title}</div>
+            <div class="up-row">
+              ${avatarFor(v.up)}
+              <span class="up-name">${v.up}</span>
+            </div>
+            <div class="stats">▶ ${v.views} 播放</div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ===== 取数据 + 渲染(带搜索过滤)=====
+    const grid = document.getElementById("videoGrid");
+    let allVideos = [];   // 把后端给的全部视频存起来,搜索时在这上面过滤
+
+    function renderList(list) {
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="empty">没有找到视频~</div>`;
+      } else {
+        grid.innerHTML = list.map(makeCard).join("");
+      }
+    }
+
+    function loadVideos() {
+      fetch("/api/videos")
+        .then(r => r.json())
+        .then(videos => { allVideos = videos; doSearch(); })
+        .catch(err => {
+          grid.innerHTML = `<div class="empty">😢 加载失败,后端服务器开着吗?</div>`;
+          console.error(err);
+        });
+    }
+
+    // 搜索:按标题或UP主名字过滤
+    function doSearch() {
+      const kw = document.getElementById("searchInput").value.trim().toLowerCase();
+      const list = kw
+        ? allVideos.filter(v => v.title.toLowerCase().includes(kw) || v.up.toLowerCase().includes(kw))
+        : allVideos;
+      renderList(list);
+    }
+
+    loadVideos();
+
+    // ===== 跳转到播放页 =====
+    function playVideo(title, src, up, views) {
+      // 这些值在卡片里已经 encodeURIComponent 过,直接拼进网址
+      location.href = "watch.html?title=" + title + "&src=" + src + "&up=" + up + "&views=" + views;
+    }
+
+    // ===== 投稿面板展开/收起 =====
+    function togglePublish() {
+      if (!localStorage.getItem("token")) { alert("请先登录再投稿"); return; }
+      document.getElementById("publishPanel").classList.toggle("show");
+    }
+
+    // ===== 发布视频 =====
+    async function postVideo() {
+      const token = localStorage.getItem("token");
+      if (!token) { alert("请先登录再发布视频"); return; }
+
+      const title = document.getElementById("inputTitle").value;
+      const views = document.getElementById("inputViews").value || "0";
+      const file = document.getElementById("inputFile").files[0];
+      if (!title) { alert("标题要填哦"); return; }
+
+      let src = "";
+      if (file) {
+        const upRes = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {
+          method: "POST", body: file,
+        });
+        src = (await upRes.json()).url;
+      }
+
+      const res = await fetch("/api/videos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": token },
+        body: JSON.stringify({ title, views, src }),
+      });
+      if (res.status === 401) { alert("登录已过期,请重新登录"); logout(); return; }
+
+      document.getElementById("inputTitle").value = "";
+      document.getElementById("inputViews").value = "";
+      document.getElementById("inputFile").value = "";
+      document.getElementById("publishPanel").classList.remove("show");
+      loadVideos();
+    }
+
+    // ===== 登录 / 注册 =====
+    function renderAuth() {
+      const bar = document.getElementById("authBar");
+      const user = localStorage.getItem("username");
+      if (user) {
+        bar.innerHTML = `${avatarFor(user)} <b style="font-size:13px">${user}</b>
+          <button class="btn ghost" onclick="logout()">退出</button>`;
+      } else {
+        bar.innerHTML = `
+          <input id="authName" placeholder="用户名">
+          <input id="authPass" type="password" placeholder="密码">
+          <button class="btn" onclick="login()">登录</button>
+          <button class="btn ghost" onclick="register()">注册</button>`;
+      }
+    }
+
+    async function register() {
+      const username = document.getElementById("authName").value;
+      const password = document.getElementById("authPass").value;
+      const res = await fetch("/api/register", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      alert("注册成功!现在可以登录了");
+    }
+
+    async function login() {
+      const username = document.getElementById("authName").value;
+      const password = document.getElementById("authPass").value;
+      const res = await fetch("/api/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("username", data.username);
+      renderAuth();
+    }
+
+    function logout() {
+      localStorage.removeItem("token");
+      localStorage.removeItem("username");
+      document.getElementById("publishPanel").classList.remove("show");
+      renderAuth();
+    }
+
+    renderAuth();
+  </script>
+
+</body>
+
+</html>
